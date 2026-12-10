@@ -1,5 +1,5 @@
 // Cache cangkang aplikasi. Jaringan dulu, supaya versi baru langsung terpakai. Data API tidak pernah disimpan.
-const NAMA = 'skyasic-v2';
+const NAMA = 'skyasic-v4';
 const CANGKANG = ['./', 'index.html', 'css/app.css', 'assets/logo.png', 'js/app.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(NAMA).then((c) => c.addAll(CANGKANG)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== NAMA).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
