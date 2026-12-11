@@ -8,7 +8,8 @@ export function isoValid(s) {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
-export function filterKaryawan(list, { q = '', unit = '', status = 'aktif' } = {}) {
+// urut: 'nama' (A-Z), 'masuk' (tanggal awal masuk, paling lama dulu; yang belum diisi di bawah).
+export function filterKaryawan(list, { q = '', unit = '', status = 'aktif', urut = 'nama' } = {}) {
   const t = norm(q).trim();
   return list
     .filter((k) => {
@@ -18,7 +19,13 @@ export function filterKaryawan(list, { q = '', unit = '', status = 'aktif' } = {
       if (t && !(norm(k.nama).includes(t) || String(k.nipy || '').includes(t) || norm(k.jabatan).includes(t))) return false;
       return true;
     })
-    .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    .sort((a, b) => {
+      if (urut === 'masuk') {
+        const x = a.tgl_mulai_tugas || '', y = b.tgl_mulai_tugas || '';
+        if (x !== y) { if (!x) return 1; if (!y) return -1; return x.localeCompare(y); }
+      }
+      return a.nama.localeCompare(b.nama, 'id');
+    });
 }
 
 export function nilaiUnik(list, kolom, bawaan = []) {

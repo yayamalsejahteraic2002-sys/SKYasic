@@ -21,7 +21,7 @@ export function daftarCounter(counters = {}) {
     .sort((a, b) => b.tahun - a.tahun || a.jenis.localeCompare(b.jenis));
 }
 export function cekCounter(jenis, tahun, nilai) {
-  if (!['GURU', 'KEPSEK'].includes(jenis)) return 'Pilih jenis SK.';
+  if (!['GURU', 'KEPSEK', 'MANAGER'].includes(jenis)) return 'Pilih jenis SK.';
   if (!Number.isInteger(Number(tahun)) || Number(tahun) < 2000 || Number(tahun) > 2100) return 'Tahun tidak masuk akal.';
   if (String(nilai).trim() === '' || !Number.isInteger(Number(nilai)) || Number(nilai) < 0) return 'Nomor terakhir harus angka bulat, mulai dari 0.';
   return '';
@@ -30,6 +30,21 @@ export function cekCounter(jenis, tahun, nilai) {
 export function cekNomorFormat(prefix, singkatan) {
   if (!/^[0-9.]{1,12}$/.test(prefix)) return 'Awalan nomor hanya angka dan titik, contoh 01.01.';
   if (!/^[A-Za-z0-9-]{1,20}$/.test(singkatan)) return 'Singkatan hanya huruf dan angka, contoh YASIC.';
+  return '';
+}
+
+// Daftar ketua: tiap baris = nama, jabatan, nama berkas png di folder assets, tanggal mulai berlaku.
+export function cekKetuaDaftar(list) {
+  if (list.length > 30) return 'Terlalu banyak baris ketua (maksimal 30).';
+  const iso = (t) => /^\d{4}-\d{2}-\d{2}$/.test(t) && !Number.isNaN(Date.parse(t));
+  for (let i = 0; i < list.length; i++) {
+    const k = list[i], n = i + 1;
+    if (!k.nama) return `Ketua baris ${n}: isi nama.`;
+    if (!k.jabatan) return `Ketua baris ${n}: isi jabatan.`;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,59}\.png$/.test(k.ttd)) return `Ketua baris ${n}: nama berkas harus berakhir .png, tanpa spasi. Contoh: ttd-2027.png`;
+    if (!iso(k.mulai)) return `Ketua baris ${n}: isi tanggal mulai berlaku.`;
+  }
+  if (new Set(list.map((k) => k.mulai)).size !== list.length) return 'Dua ketua tidak boleh punya tanggal mulai yang sama.';
   return '';
 }
 

@@ -15,6 +15,7 @@ export function buatDemo() {
     ['Salsabila Putri, S.Pd', 'RAIT', 'GURU KELOMPOK A'], ['Mutiara Hasanah, S.Pd', 'RAIT', 'GURU KELOMPOK B'], ['Qonita Zahra', 'RAIT', 'PENDAMPING'],
     ['Wahyu Nugroho, S.Pd', 'SDIT', 'GURU SENI'], ['Linda Safitri, S.Pd', 'SMPIT', 'GURU IPS'], ['Dimas Anggara', 'SDIT', 'SATPAM'],
     ['Nabila Rahma, S.Pd', 'SMA IT', 'GURU SEJARAH'], ['Ilham Maulana, S.Pd', 'SMA IT', 'GURU EKONOMI'],
+    ['Hendra Wijaya, S.E', 'Yayasan', 'MANAGER KEUANGAN'], ['Rosdiana Putri, S.Pd', 'Yayasan', 'MANAGER PENDIDIKAN'],
   ];
   const keluar = new Set([4, 10, 20]);
   const karyawan = orang.map(([nama, unit, jabatan], i) => ({
@@ -31,8 +32,8 @@ export function buatDemo() {
     const draft = i === 21 || i === 22;
     if (!draft) nomor++;
     kontrak.push({
-      id: 'S' + String(kontrak.length + 1).padStart(3, '0'), karyawan_id: k.id, nama: k.nama, jenis: i === 12 ? 'KEPSEK' : 'GURU',
-      nomor: draft ? '' : `01.01.${String(nomor).padStart(3, '0')}/${i === 12 ? 'SK-KEPSEK' : 'SK'}/YASIC/${i % 4 === 0 ? 'VII' : '7'}/${yr}`,
+      id: 'S' + String(kontrak.length + 1).padStart(3, '0'), karyawan_id: k.id, nama: k.nama, jenis: k.unit === 'Yayasan' ? 'MANAGER' : i === 12 ? 'KEPSEK' : 'GURU',
+      nomor: draft ? '' : `01.01.${String(nomor).padStart(3, '0')}/${k.unit === 'Yayasan' ? 'SK-MANAGER' : i === 12 ? 'SK-KEPSEK' : 'SK'}/YASIC/${i % 4 === 0 ? 'VII' : '7'}/${yr}`,
       urut: draft ? '' : nomor, tahun: draft ? '' : Number(yr), tgl_tetapkan: `${yr}-07-01`, mulai: `${yr}-07-01`, akhir, unit: k.unit, jabatan: k.jabatan,
       status: draft ? 'DRAFT' : (i % 5 === 0 ? 'DATA_AWAL' : 'TERBIT'),
     });
@@ -43,7 +44,7 @@ export function buatDemo() {
     { email: 'baru@contoh.id', nama: 'Admin Baru', role: 'UNIT_ADMIN', status: 'PENDING', units: '' },
     { email: 'baru2@contoh.id', nama: 'Staf TU', role: 'UNIT_ADMIN', status: 'PENDING', units: '' },
   ];
-  return { today, karyawan, kontrak, users, counters: {}, pengaturan: {}, log: seedLog(), units: ['RAIT', 'SDIT', 'SMPIT', 'SMA IT'] };
+  return { today, karyawan, kontrak, users, counters: {}, pengaturan: {}, log: seedLog(), units: ['RAIT', 'SDIT', 'SMPIT', 'SMA IT', 'Yayasan'] };
 }
 
 function seedLog() {

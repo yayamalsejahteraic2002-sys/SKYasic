@@ -1,15 +1,25 @@
 // Buat dokumen Word (.docx) SK. Pustaka `docx` dikirim dari luar (D) supaya kode sama
 // jalan di peramban (CDN) dan di Node (tes).
-import { TEKS, tglId, unitLengkap } from './templates.js';
+import { TEKS, tglId, unitLengkap, ketuaUntuk } from './templates.js';
 
 const MM = 56.6929;            // 1 mm dalam twip
 const PX = (mm) => Math.round(mm * 96 / 25.4);
 const FONT = 'Times New Roman';
 
+// Lebar dan tinggi PNG dari kepala berkas (supaya gambar ttd ketua baru tidak gepeng).
+export function ukuranPng(b) {
+  const u = new Uint8Array(b);
+  const w = ((u[16] << 24) | (u[17] << 16) | (u[18] << 8) | u[19]) >>> 0;
+  const h = ((u[20] << 24) | (u[21] << 16) | (u[22] << 8) | u[23]) >>> 0;
+  return w && h ? { w, h } : { w: 461, h: 279 };
+}
+
 export function buatDocx(D, sk, S, aset, { ttd = 'auto' } = {}) {
   const { Document, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, AlignmentType, ImageRun, VerticalAlign,
     HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, HorizontalPositionAlign, VerticalPositionAlign, TabStopType, TableLayoutType } = D;
   const kepsek = sk.jenis === 'KEPSEK';
+  const manager = sk.jenis === 'MANAGER';
+  const ketua = ketuaUntuk(S, sk.tgl_tetapkan);
   const unitFull = unitLengkap(sk.unit, S);
   const mulai = tglId(sk.mulai), akhir = tglId(sk.akhir), tetap = tglId(sk.tgl_tetapkan);
   const tentang = sk.memperhatikan_tentang || S.memperhatikan_tentang[sk.jenis];
@@ -64,7 +74,7 @@ export function buatDocx(D, sk, S, aset, { ttd = 'auto' } = {}) {
 
   // ---- judul ----
   const C = AlignmentType.CENTER;
-  const judul1 = kepsek ? `PENGANGKATAN KEPALA SEKOLAH ${S.unit[sk.unit] ? S.unit[sk.unit].nama : sk.unit}` : 'PENGANGKATAN GURU / KARYAWAN YAYASAN';
+  const judul1 = kepsek ? `PENGANGKATAN KEPALA SEKOLAH ${S.unit[sk.unit] ? S.unit[sk.unit].nama : sk.unit}` : manager ? 'PENGANGKATAN MANAGER YAYASAN' : 'PENGANGKATAN GURU / KARYAWAN YAYASAN';
   const judul = [
     para(run('SURAT KEPUTUSAN', { bold: true }), { align: C, before: 120 }),
     para(run(`KETUA ${S.yayasan.nama}`, { bold: true, underline: true }), { align: C }),
@@ -106,15 +116,15 @@ export function buatDocx(D, sk, S, aset, { ttd = 'auto' } = {}) {
 
   const pertamaIsi = kepsek
     ? [teks('Mengangkat Saudara berikut ini :')]
-    : [para([run(`Terhitung mulai ${mulai} sampai dengan ${akhir} mengangkat sebagai Guru/Karyawan`, { bold: true }), run(' sebagai berikut :')], { align: J })];
+    : [para([run(`Terhitung mulai ${mulai} sampai dengan ${akhir} mengangkat sebagai ${manager ? 'Manager Yayasan' : 'Guru/Karyawan'}`, { bold: true }), run(' sebagai berikut :')], { align: J })];
   const keduaIsi = kepsek
     ? huruf([TEKS.keduaKepsekA, [run(`Masa bakti terhitung mulai tanggal ${mulai} dan berakhir sampai dengan ${akhir}`, { bold: true })], TEKS.keduaKepsekC])
-    : huruf(TEKS.keduaGuru);
+    : huruf(manager ? TEKS.keduaManager : TEKS.keduaGuru);
   const ang = ['Ketiga', 'Keempat', 'Kelima'];
   const namaAng = (i) => (kepsek ? ang[i] : ang[i].toUpperCase());
 
   const rows = [
-    baris('Menimbang', huruf(TEKS.menimbang), { gap: true }),
+    baris('Menimbang', huruf(manager ? TEKS.menimbangManager : TEKS.menimbang), { gap: true }),
     baris('Mengingat', S.mengingat.map((t, i) => new Paragraph({
       children: [run(`${i + 1}.\t${t}`)], alignment: J, spacing: { after: 0, line: 250 },
       indent: { left: Math.round(6 * MM), hanging: Math.round(6 * MM) }, tabStops: [{ type: TabStopType.LEFT, position: Math.round(6 * MM) }],
@@ -138,21 +148,29 @@ export function buatDocx(D, sk, S, aset, { ttd = 'auto' } = {}) {
   // ---- tanda tangan dan tembusan ----
   const kiri = Math.round(100 * MM);
   const lebarCap = 46; // mm, sama dengan PDF
-  const cap = ttd === 'blank' ? [] : [new ImageRun({
-    data: aset.ttd, type: 'png', transformation: { width: PX(lebarCap), height: Math.round(PX(lebarCap) * 279 / 461) },
+  const melayang = (data, lebarMm, tinggiPx, kiriMm, atasMm) => new ImageRun({
+    data, type: 'png', transformation: { width: PX(lebarMm), height: tinggiPx },
     floating: {
-      horizontalPosition: { relative: HorizontalPositionRelativeFrom.MARGIN, offset: Math.round((100 - 6) * 36000) },
-      verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: Math.round(14 * 36000) },
+      horizontalPosition: { relative: HorizontalPositionRelativeFrom.MARGIN, offset: Math.round(kiriMm * 36000) },
+      verticalPosition: { relative: VerticalPositionRelativeFrom.PARAGRAPH, offset: Math.round(atasMm * 36000) },
       behindDocument: false, wrap: { type: D.TextWrappingType.NONE },
     },
-  })];
+  });
+  // Mode: 'auto' = tanda tangan + stempel digital, 'qr' = QR cek keaslian, 'blank' = kosong.
+  // aset.qr = gambar QR beserta keterangan di kanannya (62 x 20 mm), dibuat di peramban.
+  let cap = [];
+  if (ttd === 'qr' && aset.qr) cap = [melayang(aset.qr, 62, PX(20), 100, 18.5)];
+  else if (ttd !== 'blank' && ttd !== 'qr') {
+    const z = ukuranPng(aset.ttd);
+    cap = [melayang(aset.ttd, lebarCap, Math.round(PX(lebarCap) * z.h / z.w), 100 - 6, 18)];
+  }
   const penutup = kepsek ? [] : [para(run(TEKS.penutup), { before: 100, indent: { left: Math.round(3 * MM) } })];
   const tanda = [
     ...penutup,
     para([...cap, run(`Ditetapkan di   : ${S.yayasan.tempat_tetap}`)], { indent: { left: kiri }, before: 120, keepNext: true }),
     para(run(`Pada Tanggal  : ${tetap}`, { underline: true }), { indent: { left: kiri }, keepNext: true }),
-    para(run(S.ketua.jabatan, { bold: true }), { indent: { left: kiri }, before: 60, keepNext: true }),
-    para(run(S.ketua.nama, { bold: true, underline: true }), { indent: { left: kiri }, before: 1250 }),
+    para(run(ketua.jabatan, { bold: true }), { indent: { left: kiri }, before: 60, keepNext: true }),
+    para(run(ketua.nama, { bold: true, underline: true }), { indent: { left: kiri }, before: 1250 }),
   ];
   const tembusan = [
     para(run('Tembusan disampaikan kepada Yth :', { italics: true, underline: true, size: 20 }), { before: 80, indent: { left: Math.round(10.5 * MM) } }),

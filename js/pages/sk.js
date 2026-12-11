@@ -1,8 +1,9 @@
 import * as api from '../api.js';
-import { renderSK, DEFAULT_SETTINGS } from '../templates.js';
+import { renderSK, DEFAULT_SETTINGS, ketuaUntuk } from '../templates.js';
+import { qrPngDataUrl, qrDenganKeteranganPng, dataUrlKeBytes, alamatCek, KETERANGAN_QR } from '../qr.js';
 import { keCounterKey } from '../nomor.js';
 import { inisial } from '../karyawan-util.js';
-import { NAMA_STATUS, NAMA_JENIS, masaTahunAjaran, tahunAjaranBerjalan, filterSK, hitungStatus, validasiSK, bolehUbah, namaBerkas, gabungSettings } from '../sk-util.js';
+import { NAMA_STATUS, NAMA_JENIS, UNIT_YAYASAN, HALAMAN_SK, karyawanUntukJenis, daftarTahun, tahunSK, masaTahunAjaran, tahunAjaranBerjalan, filterSK, hitungStatus, validasiSK, bolehUbah, namaBerkas, gabungSettings } from '../sk-util.js';
 import { buatDocx } from '../docx-sk.js';
 import { buatPdfBase64 } from '../arsip.js';
 import { esc, icon, tglPendek, toast, bukaModal } from '../ui.js';
@@ -15,9 +16,13 @@ const masa = (s) => `${tglPendek(s.mulai)} sampai ${tglPendek(s.akhir)}`;
 
 export async function mount(view, ctx) {
   view.innerHTML = skeleton;
+  const hal = ctx.halaman || HALAMAN_SK['sk-karyawan'];
+  const JENIS = hal.jenis;
   let kar, sk;
+  const baruKar = (d) => { kar = d; };
+  const baruSk = (d) => { sk = d; if (view.isConnected) gambar(); };
   try {
-    [kar, sk] = await Promise.all([api.call('karyawan.list'), api.call('kontrak.list')]);
+    [kar, sk] = await Promise.all([api.daftar('karyawan.list', { onBaru: baruKar }), api.daftar('kontrak.list', { onBaru: baruSk })]);
   } catch (e) {
     if (ctx.tangani(e)) return;
     view.innerHTML = `<div class="card soon"><div class="badge">${icon('alert', 36)}</div><h2>Data belum bisa dimuat</h2><p>${esc(e.message)}</p><p style="margin-top:16px"><button class="btn btn-primary" id="ulang">Coba lagi</button></p></div>`;
@@ -25,9 +30,10 @@ export async function mount(view, ctx) {
     return;
   }
   const S = gabungSettings(DEFAULT_SETTINGS, ctx.settings);
-  const units = ctx.settings.allowedUnits;
+  const units = ctx.settings.allowedUnits.filter((u) => u !== UNIT_YAYASAN);
   const admin = ctx.user.role === 'SUPER';
-  const F = { q: '', status: '', unit: '' };
+  const F = { q: '', status: '', unit: '', tahun: '', jenis: JENIS };
+  const tahunDaftar = () => daftarTahun(sk.filter((r) => r.jenis === JENIS));
 
   view.innerHTML = `
     <div class="page-actions"><span class="sp"></span><button class="btn btn-primary" id="buat">${icon('plus', 18)} Buat SK</button></div>
@@ -36,7 +42,8 @@ export async function mount(view, ctx) {
         <label class="search"><span class="sr">Cari SK</span>${icon('filecheck', 18)}<input id="cari" type="search" placeholder="Cari nama, nomor SK, atau jabatan" autocomplete="off"></label>
         <div class="seg" id="segStatus" role="group" aria-label="Status SK"></div>
       </div>
-      ${units.length > 1 ? `<div class="seg" id="segUnit" role="group" aria-label="Unit"><button type="button" data-v="" aria-pressed="true" class="g">Semua unit</button>${units.map((u) => `<button type="button" data-v="${esc(u)}" aria-pressed="false">${esc(u)}</button>`).join('')}</div>` : ''}
+      <div class="toolrow"><label class="fld-inline"><span>Tahun SK</span><select id="selTahun" aria-label="Tahun SK"></select></label></div>
+      ${JENIS !== 'MANAGER' && units.length > 1 ? `<div class="seg" id="segUnit" role="group" aria-label="Unit"><button type="button" data-v="" aria-pressed="true" class="g">Semua unit</button>${units.map((u) => `<button type="button" data-v="${esc(u)}" aria-pressed="false">${esc(u)}</button>`).join('')}</div>` : ''}
     </section>
     <div class="count" id="hitung" aria-live="polite"></div>
     <section class="card" id="daftar" style="padding:8px 12px"></section>`;
@@ -44,19 +51,26 @@ export async function mount(view, ctx) {
   const hitung = view.querySelector('#hitung');
   const segStatus = view.querySelector('#segStatus');
 
+  const selTahun = view.querySelector('#selTahun');
+  function gambarTahun() {
+    const t = tahunDaftar();
+    selTahun.innerHTML = `<option value="">Semua tahun</option>${t.map((y) => `<option value="${y}" ${F.tahun === y ? 'selected' : ''}>${y}</option>`).join('')}`;
+    selTahun.value = F.tahun;
+  }
   function gambarSeg() {
-    const h = hitungStatus(sk.filter((r) => !F.unit || r.unit === F.unit));
+    const h = hitungStatus(sk.filter((r) => r.jenis === JENIS && (!F.unit || r.unit === F.unit) && (!F.tahun || tahunSK(r) === F.tahun)));
     const o = [['', 'Semua', h.semua], ['DRAFT', 'Draft', h.DRAFT], ['DATA_AWAL', 'Data awal', h.DATA_AWAL], ['TERBIT', 'Terbit', h.TERBIT]];
     segStatus.innerHTML = o.map(([v, t, n]) => `<button type="button" data-v="${v}" aria-pressed="${F.status === v}" class="${F.status === v ? 'g' : ''}">${t} ${n}</button>`).join('');
   }
 
   function gambar() {
-    gambarSeg();
+    if (F.tahun && !tahunDaftar().includes(F.tahun)) F.tahun = '';
+    gambarTahun(); gambarSeg();
     const hasil = filterSK(sk, F);
     const tampil = hasil.slice(0, BATAS);
-    hitung.textContent = `${hasil.length} dari ${sk.length} SK`;
+    hitung.textContent = `${hasil.length} dari ${sk.filter((r) => r.jenis === JENIS).length} ${hal.label}`;
     if (!tampil.length) {
-      daftar.innerHTML = `<div class="empty" style="margin:12px 4px"><b>${F.q || F.status || F.unit ? 'Tidak ada yang cocok' : 'Belum ada SK'}</b>${F.q || F.status || F.unit ? 'Coba kata lain atau ganti saringan.' : 'Buat SK pertama dengan tombol di atas.'}</div>`;
+      daftar.innerHTML = `<div class="empty" style="margin:12px 4px"><b>${F.q || F.status || F.unit || F.tahun ? 'Tidak ada yang cocok' : `Belum ada ${hal.label}`}</b>${F.q || F.status || F.unit || F.tahun ? 'Coba kata lain atau ganti saringan.' : 'Buat SK pertama dengan tombol di atas.'}</div>`;
       return;
     }
     daftar.innerHTML = `
@@ -80,7 +94,12 @@ export async function mount(view, ctx) {
   }
 
   // ----- pratinjau dan cetak -----
-  const htmlSK = (r, ttd) => renderSK({ ...(kar.find((k) => k.id === r.karyawan_id) || {}), ...r, nomor: r.nomor || '[nomor dibuat saat SK terbit]' }, S, { ttd, logoSrc: abs('assets/logo.png'), ttdSrc: abs('assets/ttd.png') });
+  const alamatQr = (r) => alamatCek(r.kode_cek, location.href);
+  const htmlSK = (r, ttd) => renderSK({ ...(kar.find((k) => k.id === r.karyawan_id) || {}), ...r, nomor: r.nomor || '[nomor dibuat saat SK terbit]' }, S, {
+    ttd: ttd === 'qr' && !r.kode_cek ? 'auto' : ttd,
+    logoSrc: abs('assets/logo.png'), ttdBase: abs('assets/'),
+    qrSrc: ttd === 'qr' && r.kode_cek ? qrPngDataUrl(alamatQr(r)) : '',
+  });
 
   function cetak(r, ttd) {
     const f = document.createElement('iframe');
@@ -128,7 +147,10 @@ export async function mount(view, ctx) {
   const baca = async (u) => new Uint8Array(await (await fetch(u)).arrayBuffer());
   async function unduhWord(r, ttd) {
     const D = await muatDocx();
-    const aset = { logo: await baca('assets/logo.png'), logoWm: await baca('assets/logo-wm.png'), ttd: await baca('assets/ttd.png') };
+    const ketua = ketuaUntuk(S, r.tgl_tetapkan);
+    const aset = { logo: await baca('assets/logo.png'), logoWm: await baca('assets/logo-wm.png') };
+    if (ttd === 'qr' && r.kode_cek) aset.qr = dataUrlKeBytes(qrDenganKeteranganPng(alamatQr(r), KETERANGAN_QR));
+    else if (ttd !== 'blank') aset.ttd = await baca(`assets/${ketua.ttd}`);
     const data = { ...(kar.find((k) => k.id === r.karyawan_id) || {}), ...r, nomor: r.nomor || '' };
     const blob = await D.Packer.toBlob(buatDocx(D, data, S, aset, { ttd }));
     const a = document.createElement('a');
@@ -145,7 +167,7 @@ export async function mount(view, ctx) {
     const dlg = bukaModal(`SK ${r.nama}`, `
       <div class="dhead"><span class="av">${esc(inisial(r.nama))}</span><div><b class="num">${r.nomor ? esc(r.nomor) : 'Belum bernomor'}</b>${pill(r.status)} <span class="unit-tag">${esc(r.unit)}</span></div></div>
       <div class="note" style="margin:10px 0 14px">${r.status === 'DRAFT' ? 'Ini pratinjau. SK baru bisa dicetak setelah admin utama menerbitkannya.' : r.status === 'DATA_AWAL' ? 'SK lama dari data awal. Bisa dicetak ulang. Tidak dihitung untuk nomor berikutnya.' : 'SK sudah terbit dan terkunci. Cetak ulang kapan saja.'}</div>
-      ${bisaCetak ? `<div class="seg" id="segTtd" role="group" aria-label="Tanda tangan" style="margin-bottom:14px"><button type="button" data-v="auto" aria-pressed="true" class="g">Tanda tangan dan cap</button><button type="button" data-v="blank" aria-pressed="false">Kosong (tanda tangan basah)</button></div>` : ''}
+      ${bisaCetak ? `<div class="seg" id="segTtd" role="group" aria-label="Tanda tangan" style="margin-bottom:14px"><button type="button" data-v="auto" aria-pressed="true" class="g">Tanda tangan digital</button><button type="button" data-v="blank" aria-pressed="false">Tanpa tanda tangan</button><button type="button" data-v="qr" aria-pressed="false">QR Code</button></div>` : ''}
       <div class="pv" id="pv"><iframe id="pvf" title="Pratinjau SK" tabindex="-1"></iframe></div>
       <div class="mact">
         ${bolehUbah(r, ctx.user.role) ? `<button class="btn btn-ghost" id="ubah">${icon('pen', 18)} Ubah</button>` : ''}
@@ -191,15 +213,15 @@ export async function mount(view, ctx) {
   // ----- form buat / ubah -----
   function form(r, awal = {}) {
     const baru = !r;
-    const v = r || { jenis: 'GURU', status: 'DRAFT', ...masaTahunAjaran(tahunAjaranBerjalan(ctx.today) + 1), ...awal };
-    const pilihan = kar.filter((k) => k.aktif !== 'N' || (r && r.karyawan_id === k.id)).sort((a, b) => a.nama.localeCompare(b.nama));
+    const v = r || { jenis: JENIS, status: 'DRAFT', ...masaTahunAjaran(tahunAjaranBerjalan(ctx.today) + 1), ...awal };
+    const pilihan = karyawanUntukJenis(kar, v.jenis).filter((k) => k.aktif !== 'N' || (r && r.karyawan_id === k.id)).sort((a, b) => a.nama.localeCompare(b.nama));
     const ta = tahunAjaranBerjalan(ctx.today);
     const opsiTa = [ta - 1, ta, ta + 1].map((y) => `<option value="${y}">${y}/${y + 1}</option>`).join('');
     const dlg = bukaModal(baru ? 'Buat SK' : 'Ubah SK', `
       <form id="f" novalidate>
         <div class="fgrid">
           <label class="fld full"><span>Karyawan</span><select name="karyawan_id" ${baru ? '' : 'disabled'}><option value="">Pilih karyawan</option>${pilihan.map((k) => `<option value="${esc(k.id)}" ${k.id === v.karyawan_id ? 'selected' : ''}>${esc(k.nama)} (${esc(k.unit)})</option>`).join('')}</select><small id="hint"></small></label>
-          <label class="fld"><span>Jenis SK</span><select name="jenis"><option value="GURU" ${v.jenis === 'GURU' ? 'selected' : ''}>Guru / Karyawan</option><option value="KEPSEK" ${v.jenis === 'KEPSEK' ? 'selected' : ''}>Kepala Sekolah</option></select></label>
+          <label class="fld"><span>Jenis SK</span><span class="ro">${esc(NAMA_JENIS[v.jenis])}</span></label>
           <label class="fld"><span>Isi tanggal dari tahun ajaran</span><select id="ta"><option value="">Isi sendiri</option>${opsiTa}</select></label>
           <label class="fld"><span>Mulai</span><input type="date" name="mulai" value="${esc(v.mulai || '')}"></label>
           <label class="fld"><span>Sampai</span><input type="date" name="akhir" value="${esc(v.akhir || '')}"></label>
@@ -224,10 +246,7 @@ export async function mount(view, ctx) {
       if (!k) { hint.textContent = ''; return; }
       const ada = sk.filter((x) => x.karyawan_id === k.id).sort((a, b) => String(b.akhir).localeCompare(String(a.akhir)))[0];
       hint.textContent = ada ? `SK terakhir sampai ${tglPendek(ada.akhir)}.` : 'Belum punya SK.';
-      if (baru) {
-        if (/KEPALA SEKOLAH/i.test(k.jabatan || '') && !/WAKIL/i.test(k.jabatan || '')) f.elements.jenis.value = 'KEPSEK';
-        if (!f.elements.jabatan.value) f.elements.jabatan.placeholder = k.jabatan || '';
-      }
+      if (baru && !f.elements.jabatan.value) f.elements.jabatan.placeholder = k.jabatan || '';
     };
     f.elements.karyawan_id.addEventListener('change', info); info();
     dlg.querySelector('#ta').addEventListener('change', (ev) => {
@@ -240,6 +259,7 @@ export async function mount(view, ctx) {
       const isi = Object.fromEntries(new FormData(f).entries());
       Object.keys(isi).forEach((x) => { isi[x] = String(isi[x]).trim(); });
       if (!baru) isi.karyawan_id = r.karyawan_id;
+      isi.jenis = v.jenis;
       const err = validasiSK(isi);
       if (err.length) { ferr.textContent = err.join(' '); ferr.classList.add('on'); return; }
       ferr.classList.remove('on');
@@ -323,6 +343,7 @@ export async function mount(view, ctx) {
     segU.querySelectorAll('button').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on); x.classList.toggle('g', on); });
     gambar();
   });
+  selTahun.addEventListener('change', () => { F.tahun = selTahun.value; gambar(); });
   view.querySelector('#buat').addEventListener('click', () => form(null));
   const klik = (ev) => { const x = ev.target.closest('[data-id]'); if (x) buka(x.dataset.id); };
   daftar.addEventListener('click', klik);

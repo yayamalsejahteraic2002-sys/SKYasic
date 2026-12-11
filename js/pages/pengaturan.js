@@ -2,7 +2,7 @@ import * as api from '../api.js';
 import { DEFAULT_SETTINGS } from '../templates.js';
 import { formatNomor, keCounterKey } from '../nomor.js';
 import { gabungSettings, NAMA_JENIS } from '../sk-util.js';
-import { daftarCounter, cekCounter, cekNomorFormat, barisDariTeks, cekUnitBaru } from '../admin-util.js';
+import { daftarCounter, cekCounter, cekKetuaDaftar, cekNomorFormat, barisDariTeks, cekUnitBaru } from '../admin-util.js';
 import { esc, icon, toast } from '../ui.js';
 
 const lab = (nama, isi, kecil = '', cls = '') => `<label class="fld ${cls}"><span>${nama}</span>${isi}${kecil ? `<small>${kecil}</small>` : ''}</label>`;
@@ -26,6 +26,12 @@ export async function mount(view, ctx) {
       err.textContent = e.message; err.classList.add('on'); return false;
     } finally { btn.disabled = false; btn.textContent = lama; }
   }
+  const ketuaBaris = (k = {}) => `<div class="krow">
+    <input data-kf="nama" value="${esc(k.nama || '')}" placeholder="Nama ketua (dengan gelar)" aria-label="Nama ketua">
+    <input data-kf="jabatan" value="${esc(k.jabatan || 'Ketua Yayasan')}" placeholder="Jabatan" aria-label="Jabatan">
+    <input data-kf="ttd" value="${esc(k.ttd || '')}" placeholder="ttd-2027.png" aria-label="Nama berkas tanda tangan dan stempel" autocapitalize="off" spellcheck="false">
+    <input data-kf="mulai" type="date" value="${esc(k.mulai || '')}" aria-label="Berlaku mulai">
+    <button type="button" class="icon-btn" data-hapus-ketua aria-label="Hapus baris ketua">${icon('x', 18)}</button></div>`;
   const salah = (err, pesan) => { err.textContent = pesan; err.classList.add('on'); };
 
   function gambar() {
@@ -38,7 +44,7 @@ export async function mount(view, ctx) {
       <div class="clist">${cs.length ? cs.map((c) => `<div class="crow"><span><b>${NAMA_JENIS[c.jenis] || esc(c.jenis)}</b> ${c.tahun}</span><input type="number" min="0" step="1" inputmode="numeric" data-key="${esc(c.key)}" value="${c.nilai}" aria-label="Nomor terakhir ${esc(c.jenis)} ${c.tahun}"></div>`).join('') : '<div class="empty">Belum ada. Tambahkan di bawah, atau aplikasi akan menanyakan saat SK pertama diterbitkan.</div>'}</div>
       <h3 class="sec">Tambah</h3>
       <div class="fgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-        ${lab('Jenis SK', `<select id="cj"><option value="GURU">Guru / Karyawan</option><option value="KEPSEK">Kepala Sekolah</option></select>`)}
+        ${lab('Jenis SK', `<select id="cj"><option value="GURU">Guru / Karyawan</option><option value="KEPSEK">Kepala Sekolah</option><option value="MANAGER">Manager Yayasan</option></select>`)}
         ${lab('Tahun', `<input id="ct" type="number" value="${tahunIni}" min="2000" max="2100">`)}
         ${lab('Nomor terakhir', `<input id="cn" type="number" min="0" step="1" inputmode="numeric" placeholder="63">`)}
       </div>
@@ -78,10 +84,18 @@ export async function mount(view, ctx) {
       <p class="ferr" role="alert"></p>
       <div class="mact"><button class="btn btn-primary" id="simpan-kop">Simpan kop</button></div></section>
 
+    <section class="card pset" id="s-ketua"><h2>Ketua yayasan berikutnya</h2>
+      <p class="note">Tiap SK memakai ketua yang berlaku pada tanggal SK ditetapkan, jadi SK lama tetap memakai ketua lama. Ketua di bagian kop di atas dipakai untuk tanggal sebelum ketua pertama di daftar ini. Unggah gambar tanda tangan dan stempel (png) ke folder <b>assets</b> di GitHub lebih dulu, lalu isi namanya di sini.</p>
+      <div id="klist">${(A.ketua_daftar || []).map((k) => ketuaBaris(k)).join('')}</div>
+      <div class="mact" style="justify-content:flex-start"><button class="btn btn-ghost" id="tambah-ketua" type="button">${icon('plus', 18)} Tambah ketua</button></div>
+      <p class="ferr" role="alert"></p>
+      <div class="mact"><button class="btn btn-primary" id="simpan-ketua">Simpan daftar ketua</button></div></section>
+
     <section class="card pset" id="s-teks"><h2>Teks di SK</h2>
       <div class="fgrid">
         ${lab('Memperhatikan: Guru / Karyawan', `<textarea id="mg" rows="3">${esc(s.memperhatikan_tentang.GURU)}</textarea>`, 'Bisa ditimpa per SK saat membuat SK.', 'full')}
         ${lab('Memperhatikan: Kepala Sekolah', `<textarea id="mk" rows="3">${esc(s.memperhatikan_tentang.KEPSEK)}</textarea>`, '', 'full')}
+        ${lab('Memperhatikan: Manager Yayasan', `<textarea id="mm" rows="3">${esc(s.memperhatikan_tentang.MANAGER || '')}</textarea>`, '', 'full')}
         ${lab('Mengingat (satu poin per baris)', `<textarea id="mi" rows="7">${esc(s.mengingat.join('\n'))}</textarea>`, '', 'full')}
         ${lab('Tembusan (satu per baris)', `<textarea id="tb" rows="4">${esc(s.tembusan.join('\n'))}</textarea>`, '', 'full')}
       </div>
@@ -151,12 +165,23 @@ export async function mount(view, ctx) {
       await simpan('ketua', { nama: $('#kn').value.trim(), jabatan: $('#kj').value.trim() || 'Ketua Yayasan' }, btn, err);
     });
 
+    // ketua
+    $('#tambah-ketua').addEventListener('click', () => { $('#klist').insertAdjacentHTML('beforeend', ketuaBaris()); $('#klist .krow:last-child input').focus(); });
+    $('#klist').addEventListener('click', (ev) => { const b = ev.target.closest('[data-hapus-ketua]'); if (b) b.closest('.krow').remove(); });
+    $('#simpan-ketua').addEventListener('click', async (ev) => {
+      const err = errDi('#s-ketua');
+      const daftar = [...view.querySelectorAll('#klist .krow')].map((r) => Object.fromEntries([...r.querySelectorAll('[data-kf]')].map((el) => [el.dataset.kf, el.value.trim()])))
+        .sort((a, b) => String(a.mulai).localeCompare(String(b.mulai)));
+      const m = cekKetuaDaftar(daftar); if (m) return salah(err, m);
+      await simpan('ketua_daftar', daftar, ev.currentTarget, err);
+    });
+
     // teks
     $('#simpan-teks').addEventListener('click', async (ev) => {
       const err = errDi('#s-teks'); const btn = ev.currentTarget;
       const mi = barisDariTeks($('#mi').value), tb = barisDariTeks($('#tb').value);
       if (!mi.length) return salah(err, 'Daftar Mengingat tidak boleh kosong.');
-      if (!(await simpan('memperhatikan_tentang', { GURU: $('#mg').value.trim(), KEPSEK: $('#mk').value.trim() }, btn, err))) return;
+      if (!(await simpan('memperhatikan_tentang', { GURU: $('#mg').value.trim(), KEPSEK: $('#mk').value.trim(), MANAGER: $('#mm').value.trim() }, btn, err))) return;
       if (!(await simpan('mengingat', mi, btn, err))) return;
       await simpan('tembusan', tb, btn, err);
     });

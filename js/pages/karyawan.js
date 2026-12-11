@@ -20,7 +20,10 @@ export async function mount(view, ctx) {
   view.innerHTML = skeleton;
   let data, kontrak;
   try {
-    [data, kontrak] = await Promise.all([api.call('karyawan.list'), api.call('kontrak.list')]);
+    [data, kontrak] = await Promise.all([
+      api.daftar('karyawan.list', { onBaru: (d) => { data = d; if (view.isConnected) gambar(); } }),
+      api.daftar('kontrak.list', { onBaru: (d) => { kontrak = d; if (view.isConnected) gambar(); } }),
+    ]);
   } catch (e) {
     if (ctx.tangani(e)) return;
     view.innerHTML = `<div class="card soon"><div class="badge">${icon('alert', 36)}</div><h2>Data belum bisa dimuat</h2><p>${esc(e.message)}</p><p style="margin-top:16px"><button class="btn btn-primary" id="ulang">Coba lagi</button></p></div>`;
@@ -29,7 +32,7 @@ export async function mount(view, ctx) {
   }
   const units = ctx.settings.allowedUnits;
   const adminUtama = ctx.user.role === 'SUPER';
-  const F = { q: '', unit: '', status: 'aktif' };
+  const F = { q: '', unit: '', status: 'aktif', urut: 'nama' };
 
   view.innerHTML = `
     <div class="page-actions"><span class="sp"></span><button class="btn btn-primary" id="tambah">${icon('plus', 18)} Tambah karyawan</button></div>
@@ -40,6 +43,7 @@ export async function mount(view, ctx) {
           <button type="button" data-v="aktif" aria-pressed="true" class="g">Aktif</button><button type="button" data-v="keluar" aria-pressed="false">Keluar</button><button type="button" data-v="semua" aria-pressed="false">Semua</button>
         </div>
       </div>
+      <div class="toolrow"><div class="seg" id="segUrut" role="group" aria-label="Urutan"><button type="button" data-v="nama" aria-pressed="true" class="g">Urut nama</button><button type="button" data-v="masuk" aria-pressed="false">Urut tanggal masuk</button></div></div>
       ${units.length > 1 ? `<div class="seg" id="segUnit" role="group" aria-label="Unit"><button type="button" data-v="" aria-pressed="true" class="g">Semua unit</button>${units.map((u) => `<button type="button" data-v="${esc(u)}" aria-pressed="false">${esc(u)}</button>`).join('')}</div>` : ''}
     </section>
     <div class="count" id="hitung" aria-live="polite"></div>
@@ -204,7 +208,7 @@ export async function mount(view, ctx) {
       gambar();
     });
   };
-  seg('#segStatus', 'status'); seg('#segUnit', 'unit');
+  seg('#segStatus', 'status'); seg('#segUnit', 'unit'); seg('#segUrut', 'urut');
   view.querySelector('#tambah').addEventListener('click', () => form(null));
   const klik = (ev) => { const r = ev.target.closest('[data-id]'); if (r) buka(r.dataset.id); };
   daftar.addEventListener('click', klik);

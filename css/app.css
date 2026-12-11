@@ -390,3 +390,20 @@ textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 4p
   .pset .fgrid { grid-template-columns: 1fr !important; }
   .crow { grid-template-columns: 1fr 110px; }
 }
+
+/* ---------- SK per jenis, ketua, cek QR ---------- */
+.fld-inline span { white-space: nowrap; }
+.fld-inline { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; }
+.fld-inline select { min-width: 150px; }
+.ro { display: inline-block; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-weight: 700; }
+.nav-group { margin-top: 14px; }
+.krow { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 150px 40px; gap: 10px; align-items: center; margin-top: 10px; }
+.cek-data { margin-top: 16px; text-align: left; border-top: 1px solid var(--line); }
+.cek-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.cek-row span { color: var(--muted); font-size: 13px; padding-top: 2px; }
+.cek-row b { word-break: break-word; }
+@media (max-width: 760px) {
+  .krow { grid-template-columns: 1fr 1fr; }
+  .krow input:first-child { grid-column: 1 / -1; }
+  .fld-inline { width: 100%; justify-content: space-between; }
+}

@@ -4,7 +4,7 @@
 export const ROMAWI = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
 
 // jenis SK -> kode di nomor
-export const KODE_JENIS = { GURU: 'SK', KEPSEK: 'SK-KEPSEK' };
+export const KODE_JENIS = { GURU: 'SK', KEPSEK: 'SK-KEPSEK', MANAGER: 'SK-MANAGER' };
 
 export const DEFAULT_NOMOR = { prefix: '01.01', singkatan: 'YASIC' };
 
@@ -24,9 +24,9 @@ export function formatNomor({ jenis, urut, bulan, tahun, romawi = true }, cfg = 
 export function parseNomor(teks) {
   if (!teks) return null;
   const s = String(teks).replace(/^\s*Nomor\s*:\s*/i, '').trim();
-  const m = s.match(/^(\d\d\.\d\d)\.(\d+)\/(SK(?:-KEPSEK)?)\/([A-Z]+)\/([IVX]+|\d{1,2})\/(\d{4})$/);
+  const m = s.match(/^(\d\d\.\d\d)\.(\d+)\/(SK(?:-KEPSEK|-MANAGER)?)\/([A-Z]+)\/([IVX]+|\d{1,2})\/(\d{4})$/);
   if (!m) return null;
-  const jenis = m[3] === 'SK-KEPSEK' ? 'KEPSEK' : 'GURU';
+  const jenis = m[3] === 'SK-KEPSEK' ? 'KEPSEK' : m[3] === 'SK-MANAGER' ? 'MANAGER' : 'GURU';
   const bulan = /^\d+$/.test(m[5]) ? Number(m[5]) : ROMAWI.indexOf(m[5]);
   if (bulan < 1 || bulan > 12) return null;
   return { prefix: m[1], urut: Number(m[2]), jenis, singkatan: m[4], bulan, tahun: Number(m[6]), romawi: !/^\d+$/.test(m[5]) };
@@ -37,12 +37,13 @@ export function parseNomor(teks) {
  * records  : daftar SK. Tiap item { nomor, status } status = 'TERBIT' | 'DATA_AWAL'
  * counters : pengaturan admin utama { "GURU|2026": 63 } = nomor terakhir terpakai
  * Aturan: SK 'DATA_AWAL' tidak ikut dihitung. Kalau counter belum diatur, balik error
- * supaya aplikasi tanya admin dulu.
+ * supaya aplikasi tanya admin dulu (kecuali MANAGER yang mulai dari 0).
  */
 export function nomorBerikutnya({ jenis, tahun, records, counters }) {
   const key = keCounterKey(jenis, tahun);
-  if (!(key in counters)) return { ok: false, error: 'COUNTER_BELUM_DIATUR', key };
-  let terakhir = counters[key];
+  // SK Manager baru ada sejak aplikasi ini, jadi mulai dari 001 tanpa perlu diatur dulu.
+  if (!(key in counters) && jenis !== 'MANAGER') return { ok: false, error: 'COUNTER_BELUM_DIATUR', key };
+  let terakhir = key in counters ? counters[key] : 0;
   for (const r of records) {
     if (r.status !== 'TERBIT') continue;
     const p = parseNomor(r.nomor);

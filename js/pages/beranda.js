@@ -16,7 +16,7 @@ function inisial(nama) {
 }
 
 export async function render({ user, settings, today, pending }) {
-  const [karyawan, kontrak] = await Promise.all([api.call('karyawan.list'), api.call('kontrak.list')]);
+  const [karyawan, kontrak] = await Promise.all([api.daftar('karyawan.list'), api.daftar('kontrak.list')]);
   const units = settings.allowedUnits;
   const s = hitungBeranda({ karyawan, kontrak, units, today });
   const jabatan = user.role === 'SUPER' ? 'Admin utama, semua unit' : `Admin unit ${units.join(', ')}`;
@@ -43,7 +43,7 @@ export async function render({ user, settings, today, pending }) {
       <p>${s.aktif} karyawan aktif di ${units.length} unit. ${perhatianTotal ? `${perhatianTotal} kontrak perlu perhatian.` : 'Semua kontrak aman untuk 60 hari ke depan.'}</p>
       <div class="chips"><span class="chip">${esc(jabatan)}</span><span class="chip">${esc(tglHariIni(today))}</span></div>
     </div>
-    <a class="btn btn-white" href="#/sk">${icon('plus', 18)} Buat SK baru</a>
+    <a class="btn btn-white" href="#/sk-karyawan">${icon('plus', 18)} Buat SK baru</a>
     <img class="seal" src="assets/logo.png" alt="">
   </section>
 
