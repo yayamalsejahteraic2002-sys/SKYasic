@@ -1,6 +1,8 @@
 import * as api from '../api.js';
 import { filterKaryawan, nilaiUnik, validasiKaryawan, nipyGanda, inisial } from '../karyawan-util.js';
 import { statusKontrak } from '../stats.js';
+import { saring, opsi, urutBanyak, KOLOM_KARYAWAN, URUT_KARYAWAN_AWAL } from '../filter-util.js';
+import { pasangFilter, muatState } from '../filter-ui.js';
 import { esc, icon, tglPendek, toast, bukaModal } from '../ui.js';
 
 const STATUS_BAWAAN = ['GURU TETAP YAYASAN', 'GURU TIDAK TETAP YAYASAN', 'KARYAWAN TETAP YAYASAN', 'KARYAWAN TIDAK TETAP YAYASAN'];
@@ -18,10 +20,10 @@ const pillAktif = (k) => (k.aktif === 'N' ? `<span class="pill mute">Keluar${k.t
 
 export async function mount(view, ctx) {
   view.innerHTML = skeleton;
-  let data, kontrak;
+  let data, kontrak, fl;
   try {
     [data, kontrak] = await Promise.all([
-      api.daftar('karyawan.list', { onBaru: (d) => { data = d; if (view.isConnected) gambar(); } }),
+      api.daftar('karyawan.list', { onBaru: (d) => { data = d; if (view.isConnected) { gambar(); fl?.segar(); } } }),
       api.daftar('kontrak.list', { onBaru: (d) => { kontrak = d; if (view.isConnected) gambar(); } }),
     ]);
   } catch (e) {
@@ -32,7 +34,14 @@ export async function mount(view, ctx) {
   }
   const units = ctx.settings.allowedUnits;
   const adminUtama = ctx.user.role === 'SUPER';
-  const F = { q: '', unit: '', status: 'aktif', urut: 'nama' };
+  const F = { q: '', unit: '', status: 'aktif' };
+  const ST = muatState('karyawan', KOLOM_KARYAWAN, URUT_KARYAWAN_AWAL);
+  const AMBIL = { jabatan: (k) => String(k.jabatan || '').trim(), pendidikan: (k) => String(k.pendidikan || '').trim() };
+  const dasar = () => filterKaryawan(data, F);
+  const FILTER = [
+    { id: 'jabatan', label: 'Jabatan', cari: true, opsi: () => opsi(dasar(), ST.pilih, AMBIL, 'jabatan') },
+    { id: 'pendidikan', label: 'Pendidikan terakhir', opsi: () => opsi(dasar(), ST.pilih, AMBIL, 'pendidikan') },
+  ];
 
   view.innerHTML = `
     <div class="page-actions"><span class="sp"></span><button class="btn btn-primary" id="tambah">${icon('plus', 18)} Tambah karyawan</button></div>
@@ -43,7 +52,7 @@ export async function mount(view, ctx) {
           <button type="button" data-v="aktif" aria-pressed="true" class="g">Aktif</button><button type="button" data-v="keluar" aria-pressed="false">Keluar</button><button type="button" data-v="semua" aria-pressed="false">Semua</button>
         </div>
       </div>
-      <div class="toolrow"><div class="seg" id="segUrut" role="group" aria-label="Urutan"><button type="button" data-v="nama" aria-pressed="true" class="g">Urut nama</button><button type="button" data-v="masuk" aria-pressed="false">Urut tanggal masuk</button></div></div>
+      <div id="ftools"></div>
       ${units.length > 1 ? `<div class="seg" id="segUnit" role="group" aria-label="Unit"><button type="button" data-v="" aria-pressed="true" class="g">Semua unit</button>${units.map((u) => `<button type="button" data-v="${esc(u)}" aria-pressed="false">${esc(u)}</button>`).join('')}</div>` : ''}
     </section>
     <div class="count" id="hitung" aria-live="polite"></div>
@@ -51,21 +60,27 @@ export async function mount(view, ctx) {
 
   const daftar = view.querySelector('#daftar');
 
+  const th = (k, t) => {
+    const u = ST.urut[0], on = u && u.k === k;
+    return `<th class="srt" data-urut="${k}" tabindex="0" role="columnheader button" aria-sort="${on ? (u.d === 'asc' ? 'ascending' : 'descending') : 'none'}" title="Klik untuk mengurutkan">${t}${on ? `<span class="pnl">${u.d === 'asc' ? '↑' : '↓'}</span>` : ''}</th>`;
+  };
+
   function gambar() {
-    const hasil = filterKaryawan(data, F);
+    const hasil = urutBanyak(saring(dasar(), ST.pilih, AMBIL), ST.urut, KOLOM_KARYAWAN);
+    const adaSaring = F.q || F.unit || F.status !== 'aktif' || (fl && fl.jumlahAktif());
     const tampil = hasil.slice(0, BATAS);
     view.querySelector('#hitung').textContent = hasil.length === data.length ? `${hasil.length} karyawan` : `${hasil.length} dari ${data.length} karyawan`;
     if (!hasil.length) {
-      daftar.innerHTML = `<div class="empty" style="margin:12px 4px"><b>${F.q ? 'Tidak ada yang cocok' : 'Belum ada karyawan di sini'}</b>${F.q ? 'Coba kata lain atau ganti saringan.' : 'Tambah karyawan pertama dengan tombol di atas.'}</div>`;
+      daftar.innerHTML = `<div class="empty" style="margin:12px 4px"><b>${adaSaring ? 'Tidak ada yang cocok' : 'Belum ada karyawan di sini'}</b>${adaSaring ? 'Coba kata lain atau lepas sebagian filter.' : 'Tambah karyawan pertama dengan tombol di atas.'}${adaSaring ? '<p style="margin-top:12px"><button class="btn btn-ghost" id="hapusF" type="button">Hapus semua filter</button></p>' : ''}</div>`;
       return;
     }
     const st = (k) => statusKontrak(k.id, kontrak, ctx.today);
     daftar.innerHTML = `
       <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>Nama</th><th>Jabatan</th><th>Unit</th><th>Kontrak</th></tr></thead>
+        <thead><tr>${th('nama', 'Nama')}${th('jabatan', 'Jabatan')}${th('unit', 'Unit')}${th('masuk', 'Masuk')}<th>Kontrak</th></tr></thead>
         <tbody>${tampil.map((k) => `<tr tabindex="0" data-id="${esc(k.id)}" aria-label="Buka ${esc(k.nama)}">
           <td><div class="who2"><span class="av" style="width:40px;height:40px;font-size:14px">${esc(inisial(k.nama))}</span><div style="min-width:0"><b>${esc(k.nama)}</b><span class="s num">NIPY ${esc(k.nipy || '-')}</span></div></div></td>
-          <td>${esc(k.jabatan || '-')}</td><td><span class="unit-tag">${esc(k.unit)}</span></td>
+          <td>${esc(k.jabatan || '-')}</td><td><span class="unit-tag">${esc(k.unit)}</span></td><td>${tglPendek(k.tgl_mulai_tugas)}</td>
           <td>${k.aktif === 'N' ? pillAktif(k) : pillKontrak(st(k))}</td></tr>`).join('')}</tbody></table></div>
       <div class="cards">${tampil.map((k) => `<div class="kcard" tabindex="0" role="button" data-id="${esc(k.id)}" aria-label="Buka ${esc(k.nama)}">
           <span class="av" style="width:44px;height:44px;font-size:15px">${esc(inisial(k.nama))}</span>
@@ -117,7 +132,7 @@ export async function mount(view, ctx) {
       if (i >= 0) data[i] = baru; else data.push(baru);
       toast(pesan || 'Karyawan disimpan', 'ok');
       tutup && tutup();
-      gambar();
+      gambar(); fl?.segar();
       return baru;
     } catch (e) {
       if (ctx.tangani(e)) return null;
@@ -208,7 +223,18 @@ export async function mount(view, ctx) {
       gambar();
     });
   };
-  seg('#segStatus', 'status'); seg('#segUnit', 'unit'); seg('#segUrut', 'urut');
+  seg('#segStatus', 'status'); seg('#segUnit', 'unit');
+  fl = pasangFilter(view.querySelector('#ftools'), { kunci: 'karyawan', filter: FILTER, kolom: KOLOM_KARYAWAN, awal: URUT_KARYAWAN_AWAL, state: ST, onUbah: gambar });
+  const urutKlik = (ev) => { const x = ev.target.closest('[data-urut]'); if (x) fl.klikKolom(x.dataset.urut); };
+  daftar.addEventListener('click', (ev) => {
+    if (ev.target.closest('#hapusF')) {
+      F.q = ''; view.querySelector('#cari').value = '';
+      view.querySelector('#segStatus [data-v="aktif"]')?.click(); view.querySelector('#segUnit [data-v=""]')?.click();
+      fl.reset(); return;
+    }
+    urutKlik(ev);
+  });
+  daftar.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[data-urut]')) { ev.preventDefault(); urutKlik(ev); } });
   view.querySelector('#tambah').addEventListener('click', () => form(null));
   const klik = (ev) => { const r = ev.target.closest('[data-id]'); if (r) buka(r.dataset.id); };
   daftar.addEventListener('click', klik);

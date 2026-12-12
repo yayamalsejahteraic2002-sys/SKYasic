@@ -5,5 +5,5 @@ export const CONFIG = {
   YAYASAN: 'Yayasan Amal Sejahtera Insan Cendikia',
   API_URL: 'https://script.google.com/macros/s/AKfycbw_z4Gtrpof7EtrpK40oE7mNWDrw2iKfPnhcpXR70J0RYmDYbURguXcThxZBEM_354hWQ/exec',
   CLIENT_ID: '273158667669-oopi1b3cf7hld2famh0kb9h5e9mpibr6.apps.googleusercontent.com',
-  VERSION: '2026-12-12.1',
+  VERSION: '2026-12-12.3',
 };

@@ -4,6 +4,8 @@ import { qrPngDataUrl, qrDenganKeteranganPng, dataUrlKeBytes, alamatCek, KETERAN
 import { keCounterKey } from '../nomor.js';
 import { inisial } from '../karyawan-util.js';
 import { NAMA_STATUS, NAMA_JENIS, UNIT_YAYASAN, HALAMAN_SK, karyawanUntukJenis, daftarTahun, tahunSK, masaTahunAjaran, tahunAjaranBerjalan, filterSK, hitungStatus, validasiSK, bolehUbah, namaBerkas, gabungSettings } from '../sk-util.js';
+import { saring, opsi, urutBanyak, bulanSK, tahunAjaranSK, KOLOM_SK, URUT_SK_AWAL, NAMA_BULAN } from '../filter-util.js';
+import { pasangFilter, muatState } from '../filter-ui.js';
 import { buatDocx } from '../docx-sk.js';
 import { buatPdfBase64 } from '../arsip.js';
 import { esc, icon, tglPendek, toast, bukaModal } from '../ui.js';
@@ -20,7 +22,8 @@ export async function mount(view, ctx) {
   const JENIS = hal.jenis;
   let kar, sk;
   const baruKar = (d) => { kar = d; };
-  const baruSk = (d) => { sk = d; if (view.isConnected) gambar(); };
+  let fl;
+  const baruSk = (d) => { sk = d; if (view.isConnected) { gambar(); fl?.segar(); } };
   try {
     [kar, sk] = await Promise.all([api.daftar('karyawan.list', { onBaru: baruKar }), api.daftar('kontrak.list', { onBaru: baruSk })]);
   } catch (e) {
@@ -32,8 +35,11 @@ export async function mount(view, ctx) {
   const S = gabungSettings(DEFAULT_SETTINGS, ctx.settings);
   const units = ctx.settings.allowedUnits.filter((u) => u !== UNIT_YAYASAN);
   const admin = ctx.user.role === 'SUPER';
-  const F = { q: '', status: '', unit: '', tahun: '', jenis: JENIS };
-  const tahunDaftar = () => daftarTahun(sk.filter((r) => r.jenis === JENIS));
+  const F = { q: '', status: '', unit: '', jenis: JENIS };
+  const ST = muatState(`sk-${JENIS}`, KOLOM_SK, URUT_SK_AWAL);
+  const AMBIL = { terbit: tahunSK, bulan: bulanSK, berlaku: tahunAjaranSK, jabatan: (r) => String(r.jabatan || '').trim() };
+  // Baris yang lolos pencarian, status, dan unit (dasar untuk menghitung pilihan filter).
+  const dasar = () => filterSK(sk, { q: F.q, status: F.status, unit: F.unit, jenis: JENIS });
 
   view.innerHTML = `
     <div class="page-actions"><span class="sp"></span><button class="btn btn-primary" id="buat">${icon('plus', 18)} Buat SK</button></div>
@@ -42,7 +48,7 @@ export async function mount(view, ctx) {
         <label class="search"><span class="sr">Cari SK</span>${icon('filecheck', 18)}<input id="cari" type="search" placeholder="Cari nama, nomor SK, atau jabatan" autocomplete="off"></label>
         <div class="seg" id="segStatus" role="group" aria-label="Status SK"></div>
       </div>
-      <div class="toolrow"><label class="fld-inline"><span>Tahun SK</span><select id="selTahun" aria-label="Tahun SK"></select></label></div>
+      <div id="ftools"></div>
       ${JENIS !== 'MANAGER' && units.length > 1 ? `<div class="seg" id="segUnit" role="group" aria-label="Unit"><button type="button" data-v="" aria-pressed="true" class="g">Semua unit</button>${units.map((u) => `<button type="button" data-v="${esc(u)}" aria-pressed="false">${esc(u)}</button>`).join('')}</div>` : ''}
     </section>
     <div class="count" id="hitung" aria-live="polite"></div>
@@ -51,31 +57,38 @@ export async function mount(view, ctx) {
   const hitung = view.querySelector('#hitung');
   const segStatus = view.querySelector('#segStatus');
 
-  const selTahun = view.querySelector('#selTahun');
-  function gambarTahun() {
-    const t = tahunDaftar();
-    selTahun.innerHTML = `<option value="">Semua tahun</option>${t.map((y) => `<option value="${y}" ${F.tahun === y ? 'selected' : ''}>${y}</option>`).join('')}`;
-    selTahun.value = F.tahun;
-  }
+  const urutDesc = (a, b) => b.localeCompare(a);
+  const FILTER = [
+    { id: 'terbit', label: 'Tahun terbit', opsi: () => opsi(dasar(), ST.pilih, AMBIL, 'terbit', { urut: urutDesc }) },
+    { id: 'bulan', label: 'Bulan terbit', opsi: () => opsi(dasar(), ST.pilih, AMBIL, 'bulan', { label: (v) => NAMA_BULAN[Number(v)] || v, urut: (a, b) => Number(a) - Number(b) }) },
+    { id: 'berlaku', label: 'Berlaku di tahun ajaran', opsi: () => opsi(dasar(), ST.pilih, AMBIL, 'berlaku', { urut: urutDesc }) },
+    { id: 'jabatan', label: 'Jabatan', cari: true, opsi: () => opsi(dasar(), ST.pilih, AMBIL, 'jabatan') },
+  ];
   function gambarSeg() {
-    const h = hitungStatus(sk.filter((r) => r.jenis === JENIS && (!F.unit || r.unit === F.unit) && (!F.tahun || tahunSK(r) === F.tahun)));
+    const h = hitungStatus(saring(sk.filter((r) => r.jenis === JENIS && (!F.unit || r.unit === F.unit)), ST.pilih, AMBIL));
     const o = [['', 'Semua', h.semua], ['DRAFT', 'Draft', h.DRAFT], ['DATA_AWAL', 'Data awal', h.DATA_AWAL], ['TERBIT', 'Terbit', h.TERBIT]];
     segStatus.innerHTML = o.map(([v, t, n]) => `<button type="button" data-v="${v}" aria-pressed="${F.status === v}" class="${F.status === v ? 'g' : ''}">${t} ${n}</button>`).join('');
   }
 
+  const th = (k, t) => {
+    const u = ST.urut[0], on = u && u.k === k;
+    return `<th class="srt" data-urut="${k}" tabindex="0" role="columnheader button" aria-sort="${on ? (u.d === 'asc' ? 'ascending' : 'descending') : 'none'}" title="Klik untuk mengurutkan">${t}${on ? `<span class="pnl">${u.d === 'asc' ? '↑' : '↓'}</span>` : ''}</th>`;
+  };
+
   function gambar() {
-    if (F.tahun && !tahunDaftar().includes(F.tahun)) F.tahun = '';
-    gambarTahun(); gambarSeg();
-    const hasil = filterSK(sk, F);
+    gambarSeg();
+    const hasil = urutBanyak(saring(dasar(), ST.pilih, AMBIL), ST.urut, KOLOM_SK);
     const tampil = hasil.slice(0, BATAS);
-    hitung.textContent = `${hasil.length} dari ${sk.filter((r) => r.jenis === JENIS).length} ${hal.label}`;
+    const semua = sk.filter((r) => r.jenis === JENIS).length;
+    hitung.textContent = `${hasil.length} dari ${semua} ${hal.label}`;
+    const adaSaring = F.q || F.status || F.unit || (fl && fl.jumlahAktif());
     if (!tampil.length) {
-      daftar.innerHTML = `<div class="empty" style="margin:12px 4px"><b>${F.q || F.status || F.unit || F.tahun ? 'Tidak ada yang cocok' : `Belum ada ${hal.label}`}</b>${F.q || F.status || F.unit || F.tahun ? 'Coba kata lain atau ganti saringan.' : 'Buat SK pertama dengan tombol di atas.'}</div>`;
+      daftar.innerHTML = `<div class="empty" style="margin:12px 4px"><b>${adaSaring ? 'Tidak ada yang cocok' : `Belum ada ${hal.label}`}</b>${adaSaring ? 'Coba kata lain atau lepas sebagian filter.' : 'Buat SK pertama dengan tombol di atas.'}${adaSaring ? '<p style="margin-top:12px"><button class="btn btn-ghost" id="hapusF" type="button">Hapus semua filter</button></p>' : ''}</div>`;
       return;
     }
     daftar.innerHTML = `
       <div class="tbl-wrap"><table class="tbl">
-        <thead><tr><th>Nomor SK</th><th>Nama</th><th>Unit</th><th>Masa kontrak</th><th>Status</th></tr></thead>
+        <thead><tr>${th('nomor', 'Nomor SK')}${th('nama', 'Nama')}${th('unit', 'Unit')}${th('mulai', 'Masa kontrak')}<th>Status</th></tr></thead>
         <tbody>${tampil.map((r) => `<tr tabindex="0" data-id="${esc(r.id)}" aria-label="Buka SK ${esc(r.nama)}">
           <td class="num"><b>${r.nomor ? esc(r.nomor) : '<span style="color:var(--muted)">Belum bernomor</span>'}</b></td>
           <td><div class="who2"><span class="av" style="width:36px;height:36px;font-size:13px">${esc(inisial(r.nama))}</span><div style="min-width:0"><b>${esc(r.nama)}</b><span class="s">${r.jenis === 'KEPSEK' ? 'Kepala Sekolah' : esc(r.jabatan || '-')}</span></div></div></td>
@@ -90,7 +103,7 @@ export async function mount(view, ctx) {
   function simpanLokal(baru) {
     const i = sk.findIndex((x) => x.id === baru.id);
     if (i >= 0) sk[i] = baru; else sk.push(baru);
-    gambar();
+    gambar(); fl?.segar();
   }
 
   // ----- pratinjau dan cetak -----
@@ -343,7 +356,17 @@ export async function mount(view, ctx) {
     segU.querySelectorAll('button').forEach((x) => { const on = x === b; x.setAttribute('aria-pressed', on); x.classList.toggle('g', on); });
     gambar();
   });
-  selTahun.addEventListener('change', () => { F.tahun = selTahun.value; gambar(); });
+  fl = pasangFilter(view.querySelector('#ftools'), { kunci: `sk-${JENIS}`, filter: FILTER, kolom: KOLOM_SK, awal: URUT_SK_AWAL, state: ST, onUbah: gambar });
+  const urutKlik = (ev) => { const x = ev.target.closest('[data-urut]'); if (x) fl.klikKolom(x.dataset.urut); };
+  daftar.addEventListener('click', (ev) => {
+    if (ev.target.closest('#hapusF')) {
+      F.q = ''; view.querySelector('#cari').value = '';
+      F.status = ''; view.querySelector('#segUnit [data-v=""]')?.click();
+      fl.reset(); return;
+    }
+    urutKlik(ev);
+  });
+  daftar.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('[data-urut]')) { ev.preventDefault(); urutKlik(ev); } });
   view.querySelector('#buat').addEventListener('click', () => form(null));
   const klik = (ev) => { const x = ev.target.closest('[data-id]'); if (x) buka(x.dataset.id); };
   daftar.addEventListener('click', klik);
